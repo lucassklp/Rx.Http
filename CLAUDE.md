@@ -55,7 +55,7 @@ Note: there is also a top-level `Tests/` directory containing an older, near-dup
 
 ### Global defaults
 
-`RxHttp.Default` (`Rx.Http/RxHttp.cs`) is a static holder for library-wide defaults: `Serializable`, `RequestMediaType`, and `ResponseMediaType`, all defaulting to `NativeJsonSerializer` (`System.Text.Json`)-based implementations. Overriding these (e.g. swapping in `NewtonsoftJsonSerializer`) affects every subsequently created `RxHttpRequest` that doesn't explicitly set its own media types.
+`RxHttp.Default` (`Rx.Http/RxHttp.cs`) is a static holder for library-wide defaults: `Serializable`, `RequestMediaType`, and `ResponseMediaType`, all defaulting to `NativeJsonSerializer` (`System.Text.Json`)-based implementations. `RxHttp.Default.UseNewtonsoftJson()` and `RxHttp.Default.UseSystemTextJson()` switch all three at once; the properties can also be set individually. Changes are process-wide and affect every subsequently created `RxHttpRequest` that doesn't explicitly set its own media types, so applications should make them at startup. Tests that change these defaults must join the non-parallel `RxHttpDefaultsCollection` and restore the original values (see `RxHttpDefaultsTests`).
 
 ### Media types & serializers
 

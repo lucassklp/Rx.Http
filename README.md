@@ -245,12 +245,17 @@ private static void ConfigureServices(ServiceCollection services)
 
 ## Global Settings
 
-JSON is handled by `System.Text.Json` (`NativeJsonSerializer`) by default. You can change the default settings through `RxHttp.Default`. For example, to use Newtonsoft.Json:
+JSON is handled by `System.Text.Json` (`NativeJsonSerializer`) by default. To use Newtonsoft.Json instead, call:
 
 ```csharp
-RxHttp.Default.RequestMediaType = new JsonHttpMediaType(new NewtonsoftJsonSerializer());
-RxHttp.Default.ResponseMediaType = new JsonHttpMediaType(new NewtonsoftJsonSerializer());
+RxHttp.Default.UseNewtonsoftJson();
 ```
+
+`RxHttp.Default.UseSystemTextJson()` switches back to the default.
+
+:warning: These settings are static: they apply to **the whole process**, including every `RxHttpClient` and consumer. Call these methods once, at application startup (for example, at the beginning of `Program.cs`), before making any request.
+
+For other formats, set `RxHttp.Default.RequestMediaType` and `RxHttp.Default.ResponseMediaType` to your own implementations. To change a single request, use `SetRequestMediaType` and `SetResponseMediaType` in its [options](#options).
 
 ## Save response to file (Download)
 
@@ -294,7 +299,7 @@ Suppose that you need to get a specific value from a HTML Element (for example, 
 
 ## Migrating to 3.0
 
-- **`System.Text.Json` is the default serializer.** Newtonsoft attributes such as `[JsonProperty]` are ignored; use `[JsonPropertyName]` or restore Newtonsoft.Json as shown in [Global Settings](#global-settings).
+- **`System.Text.Json` is the default serializer.** Newtonsoft attributes such as `[JsonProperty]` are ignored; use `[JsonPropertyName]` instead, or call `RxHttp.Default.UseNewtonsoftJson()` to keep using Newtonsoft.Json. The call affects the whole process and must be made at application startup. See [Global Settings](#global-settings).
 - **`SingleObservable` was removed.** Use `Observable.FromAsync` from System.Reactive instead.
 - **`AsString()` now extends `IObservable<RxHttpResponse>`** instead of `IObservable<HttpResponseMessage>`, so it can be chained directly: `http.Get(url).AsString()`.
 - **Responses are disposed after being consumed** by typed requests, `AsString()`, `ToFile()` and `AsHtmlDocument()`. Their body can't be read again, including through `RxHttpRequestException.Response`.
