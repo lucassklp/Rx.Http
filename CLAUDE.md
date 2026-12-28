@@ -63,7 +63,7 @@ Note: there is also a top-level `Tests/` directory containing an older, near-dup
 
 ### Interceptors & Consumers
 
-`RxRequestInterceptor`/`RxResponseInterceptor` (`Interceptors/`) are the pre/post-processing hooks, added per-client via `RequestInterceptors`/`ResponseInterceptors`. The intended pattern is to subclass `RxHttpClient` as a "Consumer" (see `Models/Consumers/*.cs`) that configures a base address and interceptors in its constructor and exposes typed methods — analogous to Spring's `FeignClient`. `RxNavigator` (`Rx.Http/RxNavigator.cs`) is a built-in example: it subclasses `RxHttpClient` and uses a request/response interceptor pair (`CookieInterceptor`/`SetCookieInterceptor`) to transparently track and replay cookies per-host, simulating a browser session.
+`RxRequestInterceptor`/`RxResponseInterceptor` (`Interceptors/`) are the pre/post-processing hooks, added per-client via `RequestInterceptors`/`ResponseInterceptors`. The intended pattern is to subclass `RxHttpClient` as a "Consumer" (see `Models/Consumers/*.cs`) that configures a base address and interceptors in its constructor and exposes typed methods — analogous to Spring's `FeignClient`. `RxNavigator` (`Rx.Http/RxNavigator.cs`) is a built-in example: it subclasses `RxHttpClient` and uses a request/response interceptor pair (`CookieInterceptor`/`SetCookieInterceptor`) to track cookies per-host, simulating a browser session. Cookies received from the server are replayed by the underlying `HttpClient` (`UseCookies`, on by default); the navigator itself only sends the ones added through `SetCookies`, because it can't see cookies set by redirects and would otherwise send outdated values.
 
 ### Logging
 
