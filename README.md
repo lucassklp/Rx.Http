@@ -15,14 +15,27 @@ A lightweight library that is inpired in [Angular 2+ Http Client](https://angula
 If you are using Package Manager:
 
 ```bash
-Install-Package Rx.Http -Version 2.1.1
+Install-Package Rx.Http -Version 3.0.0
 ```
 
 If you are using .NET CLI
 
 ```bash
-dotnet add package Rx.Http --version 2.1.1
+dotnet add package Rx.Http --version 3.0.0
 ```
+
+## Supported .NET versions
+
+| Platform | Build used |
+| --- | --- |
+| .NET 6, 7, 8, 9 and 10 | Dedicated build for each version |
+| .NET 11 and later | `net10.0` |
+| .NET Framework 4.6.2 and later | `net462` |
+| .NET Core 2.0 to 3.1, .NET 5 and other .NET Standard 2.0 platforms | `netstandard2.0` |
+
+Microsoft no longer supports some of these versions. On .NET Core 2.0 to 3.1 and .NET 5, the build may warn that dependencies such as `System.Text.Json` were not tested with them.
+
+Upgrading from 2.x? See [Migrating to 3.0](#migrating-to-30).
 
 ## Example of use
 
@@ -66,6 +79,34 @@ http.Get<List<Todo>>("https://jsonplaceholder.typicode.com/todos/", options =>
             index = 1
         });
 });
+```
+
+### Cancellation
+
+Every request method has an overload that takes a `CancellationToken` as its last parameter:
+
+```csharp
+using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+
+try
+{
+    var todos = await http.Get<List<Todo>>("https://jsonplaceholder.typicode.com/todos/", cts.Token);
+}
+catch (OperationCanceledException)
+{
+    // The token was cancelled before the response arrived
+}
+```
+
+With `Subscribe`, the cancellation reaches the `onError` callback as an `OperationCanceledException`. It is not wrapped in a `RxHttpRequestException`.
+
+Disposing the subscription also cancels the in-flight request. In this case no callback is called:
+
+```csharp
+var subscription = http.Get<List<Todo>>("https://jsonplaceholder.typicode.com/todos/")
+    .Subscribe(todos => Console.WriteLine(todos.Count));
+
+subscription.Dispose(); // Aborts the request if it is still running
 ```
 
 ### HttpMediaType
@@ -157,7 +198,7 @@ This exception is threw when the server reply with a HTTP Status different of 2x
     }
     catch(RxHttpRequestException ex)
     {
-        HttpResponseMessage response = ex.Response;
+        RxHttpResponse response = ex.Response;
         //...
     }
 
@@ -167,10 +208,16 @@ This exception is threw when the server reply with a HTTP Status different of 2x
         //...
     }, exception =>
     {
-        HttpResponseMessage response = (exception as RxHttpRequestException)?.Response;
+        RxHttpResponse response = (exception as RxHttpRequestException)?.Response;
         //...
     })
 
+```
+
+The exception is also thrown when the response can't be deserialized. In both cases you can read the response body:
+
+```csharp
+var body = await ex.Response.Content.ReadAsStringAsync();
 ```
 
 ## Working with Dependency Injection
@@ -181,13 +228,23 @@ Is strongly recommended to use [DI (Dependency Injection)](https://docs.microsof
 public void ConfigureServices(ServiceCollection services)
 {
     services.UseRxHttp();
+    services.AddRxHttpLogger<RxHttpDefaultLogger>(); // Required: RxHttpClient depends on a RxHttpLogger
     services.AddSingleton<JsonPlaceHolderConsumer>();
 }
+```
+
+To customize the underlying `HttpClient`, for example with your own `DelegatingHandler`, pass a configuration to `UseRxHttp`:
+
+```csharp
+services.AddTransient<MyAuthenticationHandler>();
+services.UseRxHttp(builder => builder.AddHttpMessageHandler<MyAuthenticationHandler>());
 ```
 
 ## Logging
 
 You can implement your own custom logging mechanism by implementing the interface RxHttpLogger.
+If your logger throws an exception, the request is not affected: the failure is only reported to `System.Diagnostics.Trace`.
+
 We provide a built-in logging mechanism called "RxHttpDefaultLogger". In case you don't have [Microsoft.Extensions.Logging](https://www.nuget.org/packages/Microsoft.Extensions.Logging/) added on your project you can use RxHttpConsoleLogger
 
 Here is a example that show how to use RxHttpDefaultLogger mechanism. If you have a custom logging mechanism you must replace RxHttpDefaultLogging for your class implementation.
@@ -201,12 +258,17 @@ private static void ConfigureServices(ServiceCollection services)
 
 ## Global Settings
 
-You can setup default settings by setting the `RxHttp.Default` like the example below:
+JSON is handled by `System.Text.Json` (`NativeJsonSerializer`) by default. To use Newtonsoft.Json instead, call:
 
 ```csharp
-RxHttp.Default.RequestMediaType = new JsonHttpMediaType(new NewtonsoftJsonSerializer());
-RxHttp.Default.ResponseMediaType = new JsonHttpMediaType(new NewtonsoftJsonSerializer())
+RxHttp.Default.UseNewtonsoftJson();
 ```
+
+`RxHttp.Default.UseSystemTextJson()` switches back to the default.
+
+:warning: These settings are static: they apply to **the whole process**, including every `RxHttpClient` and consumer. Call these methods once, at application startup (for example, at the beginning of `Program.cs`), before making any request.
+
+For other formats, set `RxHttp.Default.RequestMediaType` and `RxHttp.Default.ResponseMediaType` to your own implementations. To change a single request, use `SetRequestMediaType` and `SetResponseMediaType` in its [options](#options).
 
 ## Save response to file (Download)
 
@@ -248,6 +310,13 @@ Suppose that you need to get a specific value from a HTML Element (for example, 
 :fire: **Pro Tip:** It can be used with `RxNavigator` to automatize some tasks!
 
 
+## Migrating to 3.0
+
+- **`System.Text.Json` is the default serializer.** Newtonsoft attributes such as `[JsonProperty]` are ignored; use `[JsonPropertyName]` instead, or call `RxHttp.Default.UseNewtonsoftJson()` to keep using Newtonsoft.Json. The call affects the whole process and must be made at application startup. See [Global Settings](#global-settings).
+- **`SingleObservable` was removed.** Use `Observable.FromAsync` from System.Reactive instead.
+- **`AsString()` now extends `IObservable<RxHttpResponse>`** instead of `IObservable<HttpResponseMessage>`, so it can be chained directly: `http.Get(url).AsString()`.
+- **Responses are disposed after being consumed** by `AsString()`, `ToFile()`, `AsHtmlDocument()` and successful typed requests. In particular, the body of the response returned by `ToFile()` can't be read again. The response in `RxHttpRequestException` is not disposed, so its body remains readable.
+
 ### Roadmap
 
 #### Version 1.x
@@ -265,5 +334,9 @@ Suppose that you need to get a specific value from a HTML Element (for example, 
  * [x] **ASP.Net Core native integration (Dependency Injection)**
  * [x] **Save response to file (download)**
  * [x] **Provide a alternative for built-in Json serializer: System.Text.Json.JsonSerializer of .NET Core 3**
- * [ ] **Implement cancellation token funcionality**
+
+#### Version 3.x
+ * [x] **Cancellation token support**
+ * [x] **System.Text.Json as the default JSON serializer**
+ * [x] **Dedicated builds for .NET Framework 4.6.2 and .NET 6 to 10**
  

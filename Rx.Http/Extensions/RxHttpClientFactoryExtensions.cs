@@ -1,7 +1,5 @@
 ﻿using System;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Http;
 
 namespace Rx.Http.Extensions
 {
@@ -9,17 +7,21 @@ namespace Rx.Http.Extensions
     {
         public static IServiceCollection UseRxHttp(this IServiceCollection services)
         {
-            services.AddHttpClient<RxHttpClient>();
-            services.RemoveAll<IHttpMessageHandlerBuilderFilter>();
+            AddRxHttpClient(services);
             return services;
         }
 
         public static IServiceCollection UseRxHttp(this IServiceCollection services, Action<IHttpClientBuilder> httpClientBuiderOptions)
         {
-            var builder = services.AddHttpClient<RxHttpClient>();
-            services.RemoveAll<IHttpMessageHandlerBuilderFilter>();
-            httpClientBuiderOptions.Invoke(builder);
+            httpClientBuiderOptions.Invoke(AddRxHttpClient(services));
             return services;
+        }
+
+        // RxHttpLogger already logs RxHttpClient's requests, so HttpClientFactory's own logs are turned
+        // off. This only affects this client, and keeps the handlers and loggers added by the application.
+        private static IHttpClientBuilder AddRxHttpClient(IServiceCollection services)
+        {
+            return services.AddHttpClient<RxHttpClient>().RemoveAllLoggers();
         }
     }
 }
