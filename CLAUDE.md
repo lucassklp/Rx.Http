@@ -26,7 +26,7 @@ dotnet test --framework net8.0 --filter "ClassName=Rx.Http.Tests.NavigatorTests"
 
 CI (`.github/workflows/build-and-test-develop.yml`, `build-test-publish.yml`) restores, builds, and runs `dotnet test` separately per TFM with coverage collection, then reports to Codacy. The `build-test-publish.yml` workflow also packs and pushes to GitHub Packages and NuGet.org on push to `main`.
 
-**Tests hit live third-party HTTP endpoints** (jsonplaceholder.typicode.com, postman-echo.com, api.themoviedb.org) — the exception is `CancellationTests`, which uses a stub `HttpMessageHandler` to be deterministic. Expect tests to require network access and to be flaky/slow if those services are unavailable.
+**Tests hit live third-party HTTP endpoints** (jsonplaceholder.typicode.com, postman-echo.com, api.themoviedb.org) — the exceptions are the tests that use a stub `HttpMessageHandler` to be deterministic (e.g. `CancellationTests`, `ResponseHandlingTests`, `RxHttpClientFactoryTests`). Expect tests to require network access and to be flaky/slow if those services are unavailable.
 
 ## Solution layout
 
@@ -46,8 +46,8 @@ Note: there is also a top-level `Tests/` directory containing an older, near-dup
 
 1. A `RxHttpRequest` is constructed from the URL, the client's `RequestInterceptors`/`ResponseInterceptors` lists, an optional body object, and an optional `Action<RxHttpRequestOptions>` configurator.
 2. `Observable.FromAsync(...)` wraps a single async operation as a cold `IObservable<T>` that emits once and completes (or errors) — this is the mechanism that lets every call be both `Subscribe`d and `await`ed. Its subscription token is linked with the caller's optional `CancellationToken`, so either cancelling the token or disposing the subscription aborts the request.
-3. Inside that operation: request interceptors run (`RxRequestInterceptor.Intercept(RxHttpRequestOptions)`), the `HttpRequestMessage` is built (URL + query strings via `BuildUrl`, body via `RxHttpRequest.BuildContent()`, headers), the logger's `OnSend`/`OnReceive` hooks fire around the actual `HttpClient.SendAsync`, then response interceptors run (`RxResponseInterceptor.Intercept(HttpResponseMessage)`), and the result is wrapped as `RxHttpResponse`.
-4. For typed calls (`Get<T>`, etc.), `RxHttpResponseMessageExtensions.Content<T>()` (in `Extensions/`) deserializes the body via `RxHttpRequest.ResponseMediaType` and throws `RxHttpRequestException` (wrapping the original `RxHttpResponse`) on non-2xx status or deserialization failure.
+3. Inside that operation: request interceptors run (`RxRequestInterceptor.Intercept(RxHttpRequestOptions)`), the `HttpRequestMessage` is built (URL + query strings via `BuildUrl`, body via `RxHttpRequest.BuildContent()`, headers), the logger's `OnSend`/`OnReceive` hooks are awaited around the actual `HttpClient.SendAsync` (their exceptions are traced, never propagated), then response interceptors run (`RxResponseInterceptor.Intercept(HttpResponseMessage)`), and the result is wrapped as `RxHttpResponse`.
+4. For typed calls (`Get<T>`, etc.), `RxHttpResponseMessageExtensions.Content<T>()` (in `Extensions/`) deserializes the body via `RxHttpRequest.ResponseMediaType` and throws `RxHttpRequestException` (wrapping the original `RxHttpResponse`) on error status (>= 400) or deserialization failure. The response is disposed on success, but left open on failure so callers can read the body from the exception.
 
 ### Options / configuration
 
@@ -71,7 +71,7 @@ Note: there is also a top-level `Tests/` directory containing an older, near-dup
 
 ### Dependency injection
 
-`Extensions/RxHttpClientFactoryExtensions.UseRxHttp()` registers `RxHttpClient` via `IHttpClientFactory` (`AddHttpClient<RxHttpClient>()`), which is the recommended way to consume this library in DI-based apps (see `Rx.Http.Tests/Injector.cs` for the pattern used across the test suite).
+`Extensions/RxHttpClientFactoryExtensions.UseRxHttp()` registers `RxHttpClient` via `IHttpClientFactory` (`AddHttpClient<RxHttpClient>()`, with the factory's own logging removed for this client only), which is the recommended way to consume this library in DI-based apps (see `Rx.Http.Tests/Injector.cs` for the pattern used across the test suite).
 
 ### Response extensions
 

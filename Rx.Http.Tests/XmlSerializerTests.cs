@@ -41,5 +41,18 @@ namespace Rx.Http.Tests
             Assert.Equal(model.Id, deserialized.Id);
             Assert.Equal(model.Name, deserialized.Name);
         }
+
+        [Fact]
+        public void TestSerializeUsesRuntimeTypeWhenDeclaredAsObject()
+        {
+            // Media types receive the request body as object
+            object model = new SerializerTestModel { Id = 1, Name = "test" };
+            var serializer = new XmlSerializer();
+
+            var result = serializer.Deserialize<SerializerTestModel>(serializer.Serialize(model));
+
+            Assert.Equal(1, result.Id);
+            Assert.Equal("test", result.Name);
+        }
     }
 }

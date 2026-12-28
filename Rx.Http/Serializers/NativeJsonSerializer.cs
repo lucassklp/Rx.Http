@@ -16,6 +16,20 @@ namespace Rx.Http.Serializers
 
         public T Deserialize<T>(Stream stream)
         {
+            if (!stream.CanSeek)
+            {
+                var buffer = new MemoryStream();
+                stream.CopyTo(buffer);
+                buffer.Position = 0;
+                stream = buffer;
+            }
+
+            // System.Text.Json throws when there is no content (e.g. 204 No Content); Newtonsoft doesn't
+            if (stream.Position >= stream.Length)
+            {
+                return default;
+            }
+
             return JsonSerializer.Deserialize<T>(stream, Options);
         }
 

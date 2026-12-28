@@ -19,15 +19,14 @@ namespace Rx.Http.Extensions
                         response.EnsureSuccessStatusCode();
                     }
                     var stream = await response.Content.ReadAsStreamAsync();
-                    return response.Request.ResponseMediaType.Deserialize<T>(stream);
+                    var result = response.Request.ResponseMediaType.Deserialize<T>(stream);
+                    response.Dispose();
+                    return result;
                 }
                 catch (Exception exception)
                 {
+                    // Not disposed here, so that the caller can read the body from the exception
                     throw new RxHttpRequestException(response, exception);
-                }
-                finally
-                {
-                    response.Dispose();
                 }
             });
         }

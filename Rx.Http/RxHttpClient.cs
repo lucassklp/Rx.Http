@@ -3,9 +3,11 @@ using Rx.Http.Interceptors;
 using Rx.Http.Logging;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Net.Http;
 using System.Reactive.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Web;
 
 namespace Rx.Http
@@ -537,15 +539,9 @@ namespace Rx.Http
                 httpRequest.RequestInterceptors.ForEach(interceptor => interceptor.Intercept(httpRequest));
                 var message = BuildRequestMessage(httpRequest, method);
                 var url = message.RequestUri.AbsoluteUri;
-                if (logger != null)
-                {
-                    await logger.OnSend(message, requestId);
-                }
+                await Log(current => current.OnSend(message, requestId));
                 var response = await httpClient.SendAsync(message, linkedTokenSource.Token);
-                if (logger != null)
-                {
-                    await logger.OnReceive(response, url, message.Method, requestId);
-                }
+                await Log(current => current.OnReceive(response, url, message.Method, requestId));
                 httpRequest.ResponseInterceptors.ForEach(interceptor => interceptor.Intercept(response));
                 return new RxHttpResponse(response, httpRequest);
             });
@@ -561,6 +557,24 @@ namespace Rx.Http
         {
             return Request(httpRequest, method, cancellationToken)
                 .Content<T>();
+        }
+
+        // A logging failure must not fail the request
+        private async Task Log(Func<RxHttpLogger, Task> log)
+        {
+            if (logger == null)
+            {
+                return;
+            }
+
+            try
+            {
+                await log(logger);
+            }
+            catch (Exception exception)
+            {
+                Trace.TraceWarning("Rx.Http: the logger failed: {0}", exception);
+            }
         }
 
         private string BuildUrl(RxHttpRequest request)

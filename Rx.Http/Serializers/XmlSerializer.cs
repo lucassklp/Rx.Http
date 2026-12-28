@@ -15,7 +15,8 @@ namespace Rx.Http.Serializers
         public Stream Serialize<T>(T data)
             where T : class
         {
-            var serializer = new SystemXmlSerializer(typeof(T));
+            // Media types pass the request body as object, so typeof(T) may not be the actual type
+            var serializer = new SystemXmlSerializer(data?.GetType() ?? typeof(T));
             var stream = new MemoryStream();
             serializer.Serialize(stream, data);
             stream.Position = 0;

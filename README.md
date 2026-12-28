@@ -214,7 +214,11 @@ This exception is threw when the server reply with a HTTP Status different of 2x
 
 ```
 
-The response is already disposed when the exception reaches you: `StatusCode`, `ReasonPhrase` and `Headers` are available, but the body (`Content`) can no longer be read. If you need the body of an error response, make the request without a type (`http.Get(url)`) and check `IsSuccessStatusCode` yourself.
+The exception is also thrown when the response can't be deserialized. In both cases you can read the response body:
+
+```csharp
+var body = await ex.Response.Content.ReadAsStringAsync();
+```
 
 ## Working with Dependency Injection
 
@@ -229,9 +233,18 @@ public void ConfigureServices(ServiceCollection services)
 }
 ```
 
+To customize the underlying `HttpClient`, for example with your own `DelegatingHandler`, pass a configuration to `UseRxHttp`:
+
+```csharp
+services.AddTransient<MyAuthenticationHandler>();
+services.UseRxHttp(builder => builder.AddHttpMessageHandler<MyAuthenticationHandler>());
+```
+
 ## Logging
 
 You can implement your own custom logging mechanism by implementing the interface RxHttpLogger.
+If your logger throws an exception, the request is not affected: the failure is only reported to `System.Diagnostics.Trace`.
+
 We provide a built-in logging mechanism called "RxHttpDefaultLogger". In case you don't have [Microsoft.Extensions.Logging](https://www.nuget.org/packages/Microsoft.Extensions.Logging/) added on your project you can use RxHttpConsoleLogger
 
 Here is a example that show how to use RxHttpDefaultLogger mechanism. If you have a custom logging mechanism you must replace RxHttpDefaultLogging for your class implementation.
@@ -302,7 +315,7 @@ Suppose that you need to get a specific value from a HTML Element (for example, 
 - **`System.Text.Json` is the default serializer.** Newtonsoft attributes such as `[JsonProperty]` are ignored; use `[JsonPropertyName]` instead, or call `RxHttp.Default.UseNewtonsoftJson()` to keep using Newtonsoft.Json. The call affects the whole process and must be made at application startup. See [Global Settings](#global-settings).
 - **`SingleObservable` was removed.** Use `Observable.FromAsync` from System.Reactive instead.
 - **`AsString()` now extends `IObservable<RxHttpResponse>`** instead of `IObservable<HttpResponseMessage>`, so it can be chained directly: `http.Get(url).AsString()`.
-- **Responses are disposed after being consumed** by typed requests, `AsString()`, `ToFile()` and `AsHtmlDocument()`. Their body can't be read again, including through `RxHttpRequestException.Response`.
+- **Responses are disposed after being consumed** by `AsString()`, `ToFile()`, `AsHtmlDocument()` and successful typed requests. In particular, the body of the response returned by `ToFile()` can't be read again. The response in `RxHttpRequestException` is not disposed, so its body remains readable.
 
 ### Roadmap
 
