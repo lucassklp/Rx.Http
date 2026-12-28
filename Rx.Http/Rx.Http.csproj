@@ -1,8 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
-      <TargetFrameworks>netstandard2.0;net8.0;net10.0</TargetFrameworks>
+      <!-- netstandard2.0 covers every other compatible runtime (.NET Core 2.0-3.1, .NET 5, Mono, Unity...);
+           .NET 11 and later resolve to the net10.0 build. -->
+      <TargetFrameworks>netstandard2.0;net462;net6.0;net7.0;net8.0;net9.0;net10.0</TargetFrameworks>
+      <!-- Out-of-support frameworks are targeted on purpose, to keep the package installable on them. -->
+      <CheckEolTargetFramework>false</CheckEolTargetFramework>
       <LangVersion>8.0</LangVersion>
-      <Version>2.1.1</Version>
+      <Version>3.0.0</Version>
       <IsPackable>true</IsPackable>
       <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
       <Authors>Lucas Simas</Authors>
@@ -14,13 +18,29 @@
     </PropertyGroup>
 
     <ItemGroup>
-      <PackageReference Include="HtmlAgilityPack" Version="1.12.4" />
-      <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.11" />
+      <PackageReference Include="HtmlAgilityPack" Version="1.13.2" />
       <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
       <PackageReference Include="System.Reactive" Version="7.0.0" />
-      <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.11" />
-      <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.11" />
-      <PackageReference Include="System.Text.Json" Version="10.0.11" />
+    </ItemGroup>
+
+    <!-- The 9.x+ versions of these packages do not support net6.0/net7.0, and 11.x dropped net8.0/net9.0 -->
+    <ItemGroup Condition="'$(TargetFramework)' == 'net6.0' Or '$(TargetFramework)' == 'net7.0'">
+      <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.3" />
+      <PackageReference Include="Microsoft.Extensions.Http" Version="8.0.1" />
+      <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="8.0.1" />
+      <PackageReference Include="System.Text.Json" Version="8.0.6" />
+    </ItemGroup>
+
+    <ItemGroup Condition="'$(TargetFramework)' != 'net6.0' And '$(TargetFramework)' != 'net7.0'">
+      <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
+      <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.16" />
+      <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />
+      <PackageReference Include="System.Text.Json" Version="10.0.16" />
+    </ItemGroup>
+
+    <ItemGroup Condition="'$(TargetFramework)' == 'net462'">
+      <Reference Include="System.Net.Http" />
+      <Reference Include="System.Web" />
     </ItemGroup>
 
     <ItemGroup>

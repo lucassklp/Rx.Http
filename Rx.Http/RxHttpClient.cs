@@ -14,7 +14,7 @@ namespace Rx.Http
     {
         public static RxHttpClient Create() => new RxHttpClient(new HttpClient(), null);
 
-#if NETSTANDARD2_0
+#if NETSTANDARD2_0 || NETFRAMEWORK
         private static readonly HttpMethod PatchMethod = new HttpMethod("PATCH");
 #else
         private static readonly HttpMethod PatchMethod = HttpMethod.Patch;
@@ -532,6 +532,7 @@ namespace Rx.Http
             return Observable.FromAsync(async subscriptionToken =>
             {
                 using var linkedTokenSource = CancellationTokenSource.CreateLinkedTokenSource(subscriptionToken, cancellationToken);
+                linkedTokenSource.Token.ThrowIfCancellationRequested();
                 var requestId = Guid.NewGuid();
                 httpRequest.RequestInterceptors.ForEach(interceptor => interceptor.Intercept(httpRequest));
                 var message = BuildRequestMessage(httpRequest, method);

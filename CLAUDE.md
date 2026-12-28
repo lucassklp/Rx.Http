@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Rx.Http is a lightweight .NET HTTP client library (inspired by Angular's HttpClient) built on top of `System.Net.Http.HttpClient` and Rx.NET (`System.Reactive`). Every request returns an `IObservable<T>`, which can also be `await`ed directly. It targets `netstandard2.0`, `net8.0`, and `net10.0`. Published to NuGet as `Rx.Http`.
+Rx.Http is a lightweight .NET HTTP client library (inspired by Angular's HttpClient) built on top of `System.Net.Http.HttpClient` and Rx.NET (`System.Reactive`). Every request returns an `IObservable<T>`, which can also be `await`ed directly. It targets `netstandard2.0`, `net462`, and `net6.0` through `net10.0` (.NET 11+ resolves to the `net10.0` build). Published to NuGet as `Rx.Http`.
 
 ## Commands
 
@@ -12,8 +12,9 @@ Rx.Http is a lightweight .NET HTTP client library (inspired by Angular's HttpCli
 dotnet restore
 dotnet build --configuration Release --no-restore
 
-# Run the full test suite against a specific TFM (tests target net8.0 and net10.0)
+# Run the full test suite against a specific TFM (tests target net8.0, net9.0 and net10.0)
 dotnet test --framework net8.0
+dotnet test --framework net9.0
 dotnet test --framework net10.0
 
 # Run a single test
@@ -25,14 +26,14 @@ dotnet test --framework net8.0 --filter "ClassName=Rx.Http.Tests.NavigatorTests"
 
 CI (`.github/workflows/build-and-test-develop.yml`, `build-test-publish.yml`) restores, builds, and runs `dotnet test` separately per TFM with coverage collection, then reports to Codacy. The `build-test-publish.yml` workflow also packs and pushes to GitHub Packages and NuGet.org on push to `main`.
 
-**Tests hit live third-party HTTP endpoints** (jsonplaceholder.typicode.com, postman-echo.com, api.themoviedb.org) — there are no mocks/stubs for `HttpClient`. Expect tests to require network access and to be flaky/slow if those services are unavailable.
+**Tests hit live third-party HTTP endpoints** (jsonplaceholder.typicode.com, postman-echo.com, api.themoviedb.org) — the exception is `CancellationTests`, which uses a stub `HttpMessageHandler` to be deterministic. Expect tests to require network access and to be flaky/slow if those services are unavailable.
 
 ## Solution layout
 
 The `.sln` has four projects:
 - **Rx.Http** — the library itself.
 - **Models** — POCOs and example `RxHttpClient` subclasses (`Consumers/`) used by tests and samples (e.g. `JsonPlaceHolderConsumer`, `PostmanConsumer`, `TheMovieDatabaseConsumer`).
-- **Rx.Http.Tests** — xUnit test project (`net8.0`/`net10.0`), references `Models` and `Rx.Http`.
+- **Rx.Http.Tests** — xUnit test project (`net8.0`/`net9.0`/`net10.0`), references `Models` and `Rx.Http`.
 - **Samples** — a runnable console app demonstrating usage.
 
 Note: there is also a top-level `Tests/` directory containing an older, near-duplicate `ConsumersTests.cs`. It is **not** referenced by `Rx.Http.sln` and is not part of the build — treat it as stale; the active tests live in `Rx.Http.Tests/`.
@@ -44,7 +45,7 @@ Note: there is also a top-level `Tests/` directory containing an older, near-dup
 `RxHttpClient` (`Rx.Http/RxHttpClient.cs`) is the entry point (`RxHttpClient.Create()` or via DI). It exposes `Get`/`Post`/`Put`/`Patch`/`Delete` overloads, all of which funnel into one of the private `Request(...)` methods:
 
 1. A `RxHttpRequest` is constructed from the URL, the client's `RequestInterceptors`/`ResponseInterceptors` lists, an optional body object, and an optional `Action<RxHttpRequestOptions>` configurator.
-2. `SingleObservable.Create(...)` wraps a single async operation as a cold `IObservable<T>` that emits once and completes (or errors) — this is the mechanism that lets every call be both `Subscribe`d and `await`ed.
+2. `Observable.FromAsync(...)` wraps a single async operation as a cold `IObservable<T>` that emits once and completes (or errors) — this is the mechanism that lets every call be both `Subscribe`d and `await`ed. Its subscription token is linked with the caller's optional `CancellationToken`, so either cancelling the token or disposing the subscription aborts the request.
 3. Inside that operation: request interceptors run (`RxRequestInterceptor.Intercept(RxHttpRequestOptions)`), the `HttpRequestMessage` is built (URL + query strings via `BuildUrl`, body via `RxHttpRequest.BuildContent()`, headers), the logger's `OnSend`/`OnReceive` hooks fire around the actual `HttpClient.SendAsync`, then response interceptors run (`RxResponseInterceptor.Intercept(HttpResponseMessage)`), and the result is wrapped as `RxHttpResponse`.
 4. For typed calls (`Get<T>`, etc.), `RxHttpResponseMessageExtensions.Content<T>()` (in `Extensions/`) deserializes the body via `RxHttpRequest.ResponseMediaType` and throws `RxHttpRequestException` (wrapping the original `RxHttpResponse`) on non-2xx status or deserialization failure.
 
@@ -78,4 +79,4 @@ Note: there is also a top-level `Tests/` directory containing an older, near-dup
 
 ## Multi-targeting gotchas
 
-Several files branch on `#if NETSTANDARD2_0` (e.g. `RxHttpClient`'s `PatchMethod`, `RxHttpResponse.TrailingHeaders`) because APIs like `HttpMethod.Patch` and `HttpResponseMessage.TrailingHeaders` don't exist on `netstandard2.0`. When touching code paths that use newer BCL APIs, check whether an `netstandard2.0`-compatible fallback is needed.
+Several files branch on `#if NETSTANDARD2_0 || NETFRAMEWORK` (e.g. `RxHttpClient`'s `PatchMethod`, `RxHttpResponse.TrailingHeaders`) because APIs like `HttpMethod.Patch` and `HttpResponseMessage.TrailingHeaders` don't exist on `netstandard2.0` or .NET Framework. When touching code paths that use newer BCL APIs, check whether a fallback for those two targets is needed. `net6.0`/`net7.0` use the 8.0.x versions of the `Microsoft.Extensions.*` and `System.Text.Json` packages, because later versions dropped support for them.

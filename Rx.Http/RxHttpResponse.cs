@@ -16,7 +16,7 @@ namespace Rx.Http
         public string ReasonPhrase => httpResponse.ReasonPhrase;
         public HttpResponseHeaders Headers => httpResponse.Headers;
         public HttpRequestMessage RequestMessage => httpResponse.RequestMessage;
-#if !NETSTANDARD2_0
+#if !NETSTANDARD2_0 && !NETFRAMEWORK
         public HttpResponseHeaders TrailingHeaders => httpResponse.TrailingHeaders;
 #endif
         public Version Version => httpResponse.Version;
