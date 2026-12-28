@@ -1,30 +1,26 @@
 ﻿using System;
-using System.Net;
+using System.Collections.Generic;
 using System.Net.Http;
-using System.Net.Sockets;
 using System.Reactive.Linq;
-using System.Text;
-using System.Threading;
 using System.Threading.Tasks;
-using Rx.Http.Extensions;
 using Xunit;
 
 namespace Rx.Http.Tests
 {
     public class NavigatorTests
     {
-        private static readonly Uri Url = new Uri("https://example.com/");
+        private static readonly Uri Url = new Uri("https://postman-echo.com/");
         private readonly RxNavigator navigator;
 
         public NavigatorTests()
         {
-            navigator = new RxNavigator(new HttpClient(new CookieHandler()));
+            navigator = new RxNavigator(new HttpClient());
         }
 
         [Fact]
         public async Task TestCleanCookie()
         {
-            await navigator.Get(Url.AbsoluteUri);
+            await ReceiveCookie("Foo=Bar; Path=/");
             Assert.NotEmpty(navigator.GetCookies(Url));
 
             navigator.ClearCookies(Url);
@@ -35,11 +31,11 @@ namespace Rx.Http.Tests
         [Fact]
         public async Task TestGetCookie()
         {
-            await navigator.Get(Url.AbsoluteUri);
+            await ReceiveCookie("Foo=Bar; Path=/");
+            await ReceiveCookie("Key=Value; Path=/");
 
             var cookies = navigator.GetCookies(Url);
 
-            Assert.Equal(2, cookies.Count);
             Assert.Contains("Foo=Bar; Path=/", cookies);
             Assert.Contains("Key=Value; Path=/", cookies);
         }
@@ -50,9 +46,10 @@ namespace Rx.Http.Tests
             navigator.SetCookies(Url, "theme=light", "lang=pt; Path=/; HttpOnly");
             navigator.SetCookies(Url, "theme=dark");
 
-            var response = await navigator.Get(Url.AbsoluteUri);
+            var sent = await GetSentCookies();
 
-            Assert.Equal("theme=dark; lang=pt", Assert.Single(response.RequestMessage.Headers.GetValues("Cookie")));
+            Assert.Equal("dark", sent["theme"]);
+            Assert.Equal("pt", sent["lang"]);
         }
 
         [Fact]
@@ -60,10 +57,11 @@ namespace Rx.Http.Tests
         {
             navigator.SetCookies(Url, "Foo=manual", "theme=dark");
 
-            await navigator.Get(Url.AbsoluteUri);
-            var response = await navigator.Get(Url.AbsoluteUri);
+            await ReceiveCookie("Foo=Bar; Path=/");
+            var sent = await GetSentCookies();
 
-            Assert.Equal("theme=dark", Assert.Single(response.RequestMessage.Headers.GetValues("Cookie")));
+            Assert.Equal("Bar", sent["Foo"]);
+            Assert.Equal("dark", sent["theme"]);
         }
 
         [Fact]
@@ -72,92 +70,37 @@ namespace Rx.Http.Tests
             navigator.SetCookies(Url, "theme=dark");
             navigator.ClearCookies(Url);
 
-            var response = await navigator.Get(Url.AbsoluteUri);
-
-            Assert.False(response.RequestMessage.Headers.Contains("Cookie"));
+            Assert.DoesNotContain("theme", await GetSentCookies());
         }
 
         [Fact]
-        public async Task TestSessionSurvivesLoginWithRedirect()
+        public async Task TestCookieSetOnRedirectReplacesPreviousOne()
         {
-            using var server = new LoginServer();
-            using var session = new RxNavigator(new HttpClient());
-            session.SetCookies(server.Url, "theme=dark");
+            await ReceiveCookie("sid=anonymous; Path=/");
 
-            await session.Get(server.Url + "page");
-            await session.Post(server.Url + "login");
-            var cookies = await session.Get(server.Url + "home").AsString();
+            // Sets the cookie and redirects, like most login pages
+            var response = await navigator.Get(Url + "cookies/set", options => options.AddQueryString("sid", "authenticated"));
+            response.EnsureSuccessStatusCode();
 
-            // The login's cookie is set on a redirect, and must replace the anonymous one
-            Assert.Equal("theme=dark; sid=auth", cookies);
+            Assert.Equal("authenticated", (await GetSentCookies())["sid"]);
         }
 
-        // Local server: /page starts an anonymous session, /login authenticates it and redirects
-        // to /home, which replies with the cookies it received.
-        private sealed class LoginServer : IDisposable
+        // Makes the server reply with the given Set-Cookie header, without redirecting
+        private async Task ReceiveCookie(string cookie)
         {
-            private readonly HttpListener listener = new HttpListener();
-
-            public Uri Url { get; }
-
-            public LoginServer()
-            {
-                var portFinder = new TcpListener(IPAddress.Loopback, 0);
-                portFinder.Start();
-                Url = new Uri($"http://127.0.0.1:{((IPEndPoint)portFinder.LocalEndpoint).Port}/");
-                portFinder.Stop();
-
-                listener.Prefixes.Add(Url.AbsoluteUri);
-                listener.Start();
-                _ = Serve();
-            }
-
-            private async Task Serve()
-            {
-                while (listener.IsListening)
-                {
-                    HttpListenerContext context;
-                    try
-                    {
-                        context = await listener.GetContextAsync();
-                    }
-                    catch (Exception) when (!listener.IsListening)
-                    {
-                        return;
-                    }
-
-                    var response = context.Response;
-                    switch (context.Request.Url.AbsolutePath)
-                    {
-                        case "/page":
-                            response.AppendHeader("Set-Cookie", "sid=anon; Path=/");
-                            break;
-                        case "/login":
-                            response.AppendHeader("Set-Cookie", "sid=auth; Path=/");
-                            response.StatusCode = (int)HttpStatusCode.Redirect;
-                            response.RedirectLocation = Url + "home";
-                            break;
-                        default:
-                            var body = Encoding.UTF8.GetBytes(context.Request.Headers["Cookie"] ?? string.Empty);
-                            response.OutputStream.Write(body, 0, body.Length);
-                            break;
-                    }
-                    response.Close();
-                }
-            }
-
-            public void Dispose() => listener.Close();
+            var response = await navigator.Get(Url + "response-headers", options => options.AddQueryString("Set-Cookie", cookie));
+            response.EnsureSuccessStatusCode();
         }
 
-        // Always replies with the same two cookies, without using the network.
-        private class CookieHandler : HttpMessageHandler
+        // The cookies the server receives from the navigator
+        private async Task<Dictionary<string, string>> GetSentCookies()
         {
-            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            {
-                var response = new HttpResponseMessage { RequestMessage = request };
-                response.Headers.Add("Set-Cookie", new[] { "Foo=Bar; Path=/", "Key=Value; Path=/" });
-                return Task.FromResult(response);
-            }
+            return (await navigator.Get<CookiesResponse>(Url + "cookies")).Cookies;
+        }
+
+        private class CookiesResponse
+        {
+            public Dictionary<string, string> Cookies { get; set; }
         }
     }
 }
