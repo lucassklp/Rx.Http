@@ -304,6 +304,15 @@ navigator.Post("https://www.mysite.com/create/task", new
 
 Note that you did nothing about cookies but could call the endpoint to create a new task using this session.
 
+You can also add your own cookies with `SetCookies`:
+
+```csharp
+var navigator = new RxNavigator(new HttpClient());
+navigator.SetCookies(new Uri("https://www.mysite.com"), "theme=dark");
+```
+
+Cookies received from the server are kept by the `HttpClient`, so don't disable `UseCookies` in its handler.
+
 ## Convert to HTML Document
 Suppose that you need to get a specific value from a HTML Element (for example, a label, a link or a div). Rx.Http is integrated with [HtmlAgilityPack.NetCore](https://html-agility-pack.net/). It can be done by calling the Extension Method called `AsHtmlDocument()`. 
 
